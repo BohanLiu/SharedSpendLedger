@@ -1,0 +1,876 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>记账算钱</title>
+<style>
+  :root {
+    --bg: #f5f6f8; --card: #fff; --text: #1f2328; --muted: #6b7280; --line: #e5e7eb;
+    --primary: #2563eb; --primary-weak: #eff4ff; --danger: #dc2626; --green: #15803d; --green-weak: #ecfdf3;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.5 -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif; }
+  main { max-width: 860px; margin: 0 auto; padding: 20px 16px 60px; }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 16px; }
+  header h1 { font-size: 22px; margin: 0 auto 0 0; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; margin-bottom: 16px; }
+  .card h2 { font-size: 16px; margin: 0 0 12px; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
+  label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
+  label.inline { flex-direction: row; align-items: center; gap: 6px; color: var(--text); font-size: 14px; }
+  input, select, button { font: inherit; }
+  input[type=text], input[type=date], input:not([type]), select {
+    padding: 7px 10px; border: 1px solid #d1d5db; border-radius: 8px; background: #fff; color: var(--text); min-width: 0; }
+  input:focus, select:focus { outline: 2px solid var(--primary-weak); border-color: var(--primary); }
+  button { padding: 7px 14px; border-radius: 8px; border: 1px solid #d1d5db; background: #fff; cursor: pointer; color: var(--text); }
+  button:hover { background: #f3f4f6; }
+  button.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+  button.primary:hover { background: #1d4ed8; }
+  button.danger { color: var(--danger); }
+  button.link { border: none; background: none; padding: 2px 6px; color: var(--primary); font-size: 13px; }
+  button.link.danger { color: var(--danger); }
+  button.link:hover { text-decoration: underline; background: none; }
+  .chip { display: inline-flex; align-items: center; gap: 4px; padding: 4px 6px 4px 12px; border-radius: 999px;
+    background: var(--primary-weak); color: #1e40af; margin: 0 6px 8px 0; }
+  .chip button { border: none; background: none; padding: 0 6px; color: #64748b; font-size: 16px; line-height: 1; }
+  .modes { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 14px 0 8px; }
+  .split-area { display: flex; flex-wrap: wrap; gap: 8px 18px; padding: 10px 12px; background: #f9fafb; border-radius: 8px; }
+  .split-area .cust { display: flex; align-items: center; gap: 6px; }
+  .split-area .cust input { width: 110px; }
+  .hint { font-size: 13px; color: var(--muted); margin: 6px 0 10px; min-height: 1em; }
+  .error { color: var(--danger); font-size: 13px; margin-top: 6px; min-height: 1em; }
+  .muted { color: var(--muted); font-size: 13px; }
+  .empty { color: var(--muted); text-align: center; padding: 18px 0; }
+  .rec { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; }
+  .rec.editing { border-color: var(--primary); box-shadow: 0 0 0 2px var(--primary-weak); }
+  .rec-main { display: flex; justify-content: space-between; gap: 12px; }
+  .amt { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .cb { display: flex; justify-content: space-between; gap: 12px; margin-top: 6px; padding: 6px 10px; background: var(--green-weak); border-radius: 8px; font-size: 13px; }
+  .cb .amt { color: var(--green); }
+  .rec-actions { margin-top: 6px; display: flex; gap: 2px; flex-wrap: wrap; }
+  .cb-form { margin-top: 8px; padding: 10px; background: #f9fafb; border-radius: 8px; }
+  .cb-form input { width: 130px; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th, td { padding: 7px 8px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
+  th:first-child, td:first-child { text-align: left; }
+  th { font-size: 13px; color: var(--muted); font-weight: 500; }
+  .pos { color: var(--green); } .neg { color: var(--danger); }
+  .transfers { margin: 14px 0; padding: 12px 14px; background: var(--green-weak); border-radius: 10px; }
+  .transfer { font-size: 18px; font-weight: 600; padding: 2px 0; }
+  .table-wrap { overflow-x: auto; }
+</style>
+</head>
+<body>
+<!-- 静态文字通过 data-i18n（文本）、data-i18n-ph（placeholder）、data-i18n-title（title）在启动时翻译 -->
+<main>
+  <header>
+    <h1 data-i18n="appTitle"></h1>
+    <button id="langToggle" data-i18n="switchLang" data-i18n-title="switchLangTip"></button>
+    <label class="inline"><span data-i18n="billName"></span> <input id="title" style="width:160px"></label>
+    <label class="inline"><span data-i18n="currency"></span>
+      <select id="currency"><option>¥</option><option>$</option><option>€</option><option>£</option><option value="" data-i18n="none"></option></select>
+    </label>
+    <button id="exportJson" data-i18n="exportData" data-i18n-title="exportDataTip"></button>
+    <button id="importJson" data-i18n="importData" data-i18n-title="importDataTip"></button>
+    <input type="file" id="importFile" accept=".json,application/json" hidden>
+    <button id="clearAll" class="danger" data-i18n="clearAll"></button>
+  </header>
+
+  <section class="card">
+    <h2 data-i18n="people"></h2>
+    <div id="people"></div>
+    <form id="personForm" class="row">
+      <input id="personName" data-i18n-ph="namePh" autocomplete="off">
+      <button type="submit" data-i18n="add"></button>
+    </form>
+  </section>
+
+  <section class="card" id="expCard">
+    <h2 id="formTitle"></h2>
+    <form id="expForm" autocomplete="off">
+      <div class="grid">
+        <label><span data-i18n="desc"></span><input id="eDesc" data-i18n-ph="descPh"></label>
+        <label><span data-i18n="date"></span><input type="date" id="eDate"></label>
+        <label><span data-i18n="amount"></span><input id="eAmount" inputmode="decimal" placeholder="0.00"></label>
+        <label><span data-i18n="payer"></span><select id="ePayer"></select></label>
+      </div>
+      <div class="modes">
+        <label class="inline"><input type="radio" name="mode" value="equal" checked> <span data-i18n="modeEqual"></span></label>
+        <label class="inline"><input type="radio" name="mode" value="single"> <span data-i18n="modeSingle"></span></label>
+        <label class="inline"><input type="radio" name="mode" value="custom"> <span data-i18n="modeCustom"></span></label>
+      </div>
+      <div id="splitArea" class="split-area"></div>
+      <div class="hint" id="splitHint"></div>
+      <div class="row">
+        <button type="submit" class="primary" id="eSubmit"></button>
+        <button type="button" id="eCancel" data-i18n="cancelEdit" hidden></button>
+      </div>
+      <div class="error" id="eError"></div>
+    </form>
+  </section>
+
+  <section class="card">
+    <h2><span data-i18n="records"></span> <span id="count" class="muted"></span></h2>
+    <div id="records"></div>
+  </section>
+
+  <section class="card">
+    <h2 data-i18n="settlement"></h2>
+    <div id="result"></div>
+    <div class="row" style="margin-top:10px">
+      <button id="exportPng" data-i18n="exportPng"></button>
+      <button id="exportPdf" data-i18n="exportPdf"></button>
+    </div>
+  </section>
+</main>
+
+<script>
+/* ================= 语言（根据系统/浏览器语言自动选择） ================= */
+const I18N = {
+  zh: {
+    appTitle: '记账算钱', switchLang: 'English', switchLangTip: 'Switch to English', billName: '账单名称', currency: '货币', none: '无',
+    exportData: '导出数据', exportDataTip: '导出为 JSON 文件，可发给别人核对',
+    importData: '导入数据', importDataTip: '从 JSON 文件导入，会替换当前数据', clearAll: '清空全部',
+    people: '参与人', namePh: '输入名字', add: '添加', addTwo: '先添加至少两个人', remove: '删除',
+    addExpense: '添加开支', editExpense: '编辑开支', saveChanges: '保存修改', cancelEdit: '取消编辑',
+    desc: '描述', descPh: '例如：超市', date: '日期', amount: '金额', payer: '付款人',
+    modeEqual: '平分', modeSingle: '只算某一个人的', modeCustom: '每人金额不同',
+    records: '记录', settlement: '结算', exportPng: '导出图片', exportPdf: '导出 PDF',
+    dupName: '已有同名参与人',
+    personUsed: '「{name}」已出现在记录中，不能删除。请先修改或删除相关记录。',
+    addPeopleFirst: '请先添加参与人', singleLead: '这笔开支全部算在：',
+    equalHint: '{n} 人平分，每人约 {each}',
+    customEmpty: '填写每人金额；如果合计和总额不一样（例如没算税和小费），会按比例换算到总额。',
+    customSum: '各人合计 {sum}', customScaled: '，总额 {total}，按比例换算后：{list}', customMatch: '，与总额一致 ✓',
+    errAmount: '请输入有效金额', errEqual: '平分至少要选一个人', errSingle: '请选择这笔开支算在谁身上',
+    errCustom: '请至少给一个人填写金额', errBelowCb: '这笔开支已有返现 {cb}，金额不能小于返现',
+    defaultDesc: '开支', defaultTitle: '共同开支', count: '（{n} 笔）', noRecords: '还没有记录',
+    cashback: '返现', note: '（{note}）', receivedBy: '{name} 收到', recvOpt: '{name} 收到', byRatio: '按比例：',
+    cbAmtPh: '金额 或 5%', notePh: '备注（可选）', addCashback: '添加返现', cancel: '取消',
+    cbHint: '返现会按这笔开支的分摊比例分给各人', plusCashback: '+ 返现', edit: '编辑', del: '删除',
+    paidBy: '{name} 付款', equalSplit: '平分：{list}', onlyFor: '只算 {name}', sep: '、', listSep: '，',
+    confirmDel: '删除「{desc}」{amt}{cb}？', confirmDelCb: '及其返现',
+    errCbAmt: '请输入有效的返现金额，例如 12.5 或 5%', errCbOver: '返现合计不能超过开支金额 {amt}',
+    resultEmpty: '添加参与人和开支后显示结算结果', settled: '已结清，无需转账',
+    colPerson: '人', colPaid: '已付', colOwed: '应摊', colCbRecv: '收到返现', colCbShare: '分得返现', colNet: '净额',
+    netNote: '净额 = 已付 − 应摊{cb}；正数表示应收回，负数表示应付出。', netNoteCb: ' − 收到返现 + 分得返现',
+    confirmClear: '清空所有参与人和记录？此操作不能撤销。',
+    noData: '还没有数据可以导出', noPeopleExport: '还没有参与人和开支', importFail: '导入失败：',
+    confirmImport: '导入「{title}」（{p} 人，{e} 笔开支）会替换当前的全部数据，继续？',
+    vNotOurs: '不是本应用导出的数据文件', vPerson: '第 {i} 个参与人格式不对', vDupId: '参与人 ID 重复：{name}',
+    vExp: '第 {i} 笔开支「{desc}」', vExpBad: '第 {i} 笔开支格式不对', vAmount: '{w} 金额不对',
+    vMode: '{w} 分摊方式不对', vRef: '{w} 引用了不存在的参与人', vNoPart: '{w} 没有平分的人',
+    vNoCustom: '{w} 缺少每人金额', vCustomBad: '{w} 每人金额不对', vCustomZero: '{w} 每人金额全为 0',
+    vCbAmt: '{w} 的返现金额不对', vCbRef: '{w} 的返现', vCbOver: '{w} 的返现超过了开支金额',
+    billDefault: '账单', genLine: '生成于 {date} · {n} 笔开支 · 合计 {total}', genCb: ' · 返现 {cb}',
+    perPerson: '每人汇总', details: '开支明细', colDate: '日期', colDesc: '描述', colPayer: '付款人',
+    colAmount: '金额', colSplit: '分摊', noneItem: '无'
+  },
+  en: {
+    appTitle: 'Shared Spend Ledger', switchLang: '中文', switchLangTip: '切换到中文', billName: 'Bill name', currency: 'Currency', none: 'None',
+    exportData: 'Export data', exportDataTip: 'Save as a JSON file to send to others for review',
+    importData: 'Import data', importDataTip: 'Load from a JSON file (replaces current data)', clearAll: 'Clear all',
+    people: 'People', namePh: 'Enter a name', add: 'Add', addTwo: 'Add at least two people first', remove: 'Remove',
+    addExpense: 'Add expense', editExpense: 'Edit expense', saveChanges: 'Save changes', cancelEdit: 'Cancel',
+    desc: 'Description', descPh: 'e.g. Groceries', date: 'Date', amount: 'Amount', payer: 'Paid by',
+    modeEqual: 'Split equally', modeSingle: 'All for one person', modeCustom: 'Different amounts',
+    records: 'Records', settlement: 'Settlement', exportPng: 'Export image', exportPdf: 'Export PDF',
+    dupName: 'Someone with this name already exists',
+    personUsed: '"{name}" appears in the records and can\'t be removed. Edit or delete those records first.',
+    addPeopleFirst: 'Add people first', singleLead: 'This expense is entirely for:',
+    equalHint: 'Split among {n}, about {each} each',
+    customEmpty: 'Enter each person\'s amount. If they don\'t add up to the total (e.g. tax or tip not included), they\'ll be scaled proportionally.',
+    customSum: 'Amounts add up to {sum}', customScaled: '; total is {total}, scaled proportionally: {list}', customMatch: ', matches the total ✓',
+    errAmount: 'Enter a valid amount', errEqual: 'Select at least one person to split with', errSingle: 'Choose who this expense is for',
+    errCustom: 'Enter an amount for at least one person', errBelowCb: 'This expense already has {cb} in cashback; the amount can\'t be less than that',
+    defaultDesc: 'Expense', defaultTitle: 'Shared expenses', count: '({n})', noRecords: 'No records yet',
+    cashback: 'Cashback', note: ' ({note})', receivedBy: 'to {name}', recvOpt: 'Received by {name}', byRatio: 'Pro rata: ',
+    cbAmtPh: 'Amount or 5%', notePh: 'Note (optional)', addCashback: 'Add cashback', cancel: 'Cancel',
+    cbHint: 'Cashback is shared in the same proportions as this expense', plusCashback: '+ Cashback', edit: 'Edit', del: 'Delete',
+    paidBy: 'paid by {name}', equalSplit: 'Split: {list}', onlyFor: 'Only {name}', sep: ', ', listSep: ', ',
+    confirmDel: 'Delete "{desc}" ({amt}){cb}?', confirmDelCb: ' and its cashback',
+    errCbAmt: 'Enter a valid cashback amount, e.g. 12.5 or 5%', errCbOver: 'Total cashback can\'t exceed the expense amount {amt}',
+    resultEmpty: 'Add people and expenses to see the settlement', settled: 'All settled, no transfers needed',
+    colPerson: 'Person', colPaid: 'Paid', colOwed: 'Share', colCbRecv: 'Cashback in', colCbShare: 'Cashback share', colNet: 'Net',
+    netNote: 'Net = Paid − Share{cb}. Positive means they get money back; negative means they owe.', netNoteCb: ' − Cashback in + Cashback share',
+    confirmClear: 'Clear all people and records? This can\'t be undone.',
+    noData: 'Nothing to export yet', noPeopleExport: 'No people or expenses yet', importFail: 'Import failed: ',
+    confirmImport: 'Importing "{title}" ({p} people, {e} expenses) will replace all current data. Continue?',
+    vNotOurs: 'This isn\'t a data file exported by this app', vPerson: 'Person #{i} is malformed', vDupId: 'Duplicate person ID: {name}',
+    vExp: 'Expense #{i} "{desc}"', vExpBad: 'Expense #{i} is malformed', vAmount: '{w}: invalid amount',
+    vMode: '{w}: invalid split mode', vRef: '{w}: refers to an unknown person', vNoPart: '{w}: nobody to split with',
+    vNoCustom: '{w}: missing per-person amounts', vCustomBad: '{w}: invalid per-person amount', vCustomZero: '{w}: all per-person amounts are 0',
+    vCbAmt: '{w}: invalid cashback amount', vCbRef: '{w} cashback', vCbOver: '{w}: cashback exceeds the expense amount',
+    billDefault: 'Bill', genLine: 'Generated {date} · {n} expenses · Total {total}', genCb: ' · Cashback {cb}',
+    perPerson: 'Per person', details: 'Expense details', colDate: 'Date', colDesc: 'Description', colPayer: 'Paid by',
+    colAmount: 'Amount', colSplit: 'Split', noneItem: 'None'
+  }
+};
+// 优先用手动选择的语言（保存在 localStorage），否则跟随系统语言
+const LANG_KEY = 'shared-spend-ledger-lang';
+const systemLang = () => String((navigator.languages && navigator.languages[0]) || navigator.language || 'en').toLowerCase().startsWith('zh') ? 'zh' : 'en';
+let LANG = (() => { try { const l = localStorage.getItem(LANG_KEY); if (l === 'zh' || l === 'en') return l; } catch (e) {} return systemLang(); })();
+function t(key, params = {}) {
+  const s = I18N[LANG][key] ?? I18N.zh[key] ?? key;
+  return s.replace(/\{(\w+)\}/g, (_, k) => params[k] ?? '');
+}
+function applyStaticI18n() {
+  document.documentElement.lang = LANG === 'zh' ? 'zh-CN' : 'en';
+  document.title = t('appTitle');
+  document.querySelectorAll('[data-i18n]').forEach(el => el.textContent = t(el.dataset.i18n));
+  document.querySelectorAll('[data-i18n-ph]').forEach(el => el.placeholder = t(el.dataset.i18nPh));
+  document.querySelectorAll('[data-i18n-title]').forEach(el => el.title = t(el.dataset.i18nTitle));
+}
+
+/* ================= 数据 ================= */
+const KEY = 'shared-spend-ledger-v1';
+const $ = id => document.getElementById(id);
+const uid = () => Math.random().toString(36).slice(2, 9) + Date.now().toString(36);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const today = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
+const emptyState = () => ({ title: t('defaultTitle'), currency: LANG === 'zh' ? '¥' : '$', people: [], expenses: [] });
+
+let state = load();
+function load() {
+  try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && Array.isArray(s.people)) return s; } catch (e) {}
+  return emptyState();
+}
+function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* 存储不可用时仅保留在内存 */ } }
+
+// 金额全部以“分”为整数存储，避免浮点误差
+function toCents(v) {
+  const s = String(v).trim().replace(/,/g, '');
+  if (!/^\d*\.?\d*$/.test(s) || s === '' || s === '.') return NaN;
+  return Math.round(Number(s) * 100);
+}
+function fmt(c) {
+  const neg = c < 0;
+  const s = (Math.abs(c) / 100).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  return (neg ? '-' : '') + state.currency + s;
+}
+const nameOf = id => (state.people.find(p => p.id === id) || { name: '?' }).name;
+
+/* ================= 计算 ================= */
+// 最大余数法：把 total 分按权重分配，保证合计精确等于 total
+function allocate(total, weights) {
+  const ids = Object.keys(weights).filter(id => weights[id] > 0);
+  const sum = ids.reduce((a, id) => a + weights[id], 0);
+  const res = {};
+  if (!sum) return res;
+  let used = 0; const rems = [];
+  ids.forEach((id, i) => {
+    const exact = total * weights[id] / sum;
+    const f = Math.floor(exact + 1e-9);
+    res[id] = f; used += f; rems.push([exact - f, i, id]);
+  });
+  rems.sort((a, b) => b[0] - a[0] || a[1] - b[1]);
+  for (let k = 0; k < total - used; k++) res[rems[k % rems.length][2]]++;
+  return res;
+}
+
+// 每笔开支每人应摊多少（分）
+function shares(e) {
+  if (e.mode === 'single') return { [e.single]: e.amount };
+  if (e.mode === 'custom') return allocate(e.amount, e.custom);
+  return allocate(e.amount, Object.fromEntries(e.participants.map(id => [id, 1])));
+}
+const cbShares = (e, cb) => allocate(cb.amount, shares(e));
+
+function compute() {
+  const p = {};
+  state.people.forEach(x => p[x.id] = { paid: 0, owed: 0, cbRecv: 0, cbShare: 0 });
+  for (const e of state.expenses) {
+    p[e.payer].paid += e.amount;
+    const sh = shares(e);
+    for (const id in sh) p[id].owed += sh[id];
+    for (const cb of e.cashbacks) {
+      p[cb.receiver].cbRecv += cb.amount;
+      const a = allocate(cb.amount, sh);
+      for (const id in a) p[id].cbShare += a[id];
+    }
+  }
+  for (const id in p) p[id].net = p[id].paid - p[id].owed - p[id].cbRecv + p[id].cbShare;
+  // 贪心：最大欠款人付给最大应收人，转账次数少
+  const cred = [], debt = [];
+  for (const id in p) { if (p[id].net > 0) cred.push([id, p[id].net]); else if (p[id].net < 0) debt.push([id, -p[id].net]); }
+  cred.sort((a, b) => b[1] - a[1]); debt.sort((a, b) => b[1] - a[1]);
+  const transfers = [];
+  let i = 0, j = 0;
+  while (i < debt.length && j < cred.length) {
+    const m = Math.min(debt[i][1], cred[j][1]);
+    transfers.push({ from: debt[i][0], to: cred[j][0], amount: m });
+    debt[i][1] -= m; cred[j][1] -= m;
+    if (!debt[i][1]) i++;
+    if (!cred[j][1]) j++;
+  }
+  return { per: p, transfers };
+}
+
+const amountList = a => Object.keys(a).map(id => `${nameOf(id)} ${fmt(a[id])}`).join(t('listSep'));
+function splitText(e) {
+  if (e.mode === 'single') return t('onlyFor', { name: nameOf(e.single) });
+  if (e.mode === 'equal') return t('equalSplit', { list: e.participants.map(nameOf).join(t('sep')) });
+  return amountList(shares(e));
+}
+const cbLabel = cb => t('cashback') + (cb.note ? t('note', { note: cb.note }) : '');
+
+/* ================= 参与人 ================= */
+function personUsed(id) {
+  return state.expenses.some(e => e.payer === id || (e.mode === 'equal' && e.participants.includes(id)) ||
+    (e.mode === 'single' && e.single === id) || (e.mode === 'custom' && e.custom[id] > 0) ||
+    e.cashbacks.some(cb => cb.receiver === id));
+}
+function renderPeople() {
+  $('people').innerHTML = state.people.length
+    ? state.people.map(p => `<span class="chip">${esc(p.name)}<button data-del="${p.id}" title="${esc(t('remove'))}">×</button></span>`).join('')
+    : `<div class="muted" style="margin-bottom:8px">${esc(t('addTwo'))}</div>`;
+}
+$('personForm').onsubmit = ev => {
+  ev.preventDefault();
+  const name = $('personName').value.trim();
+  if (!name) return;
+  if (state.people.some(p => p.name === name)) { alert(t('dupName')); return; }
+  const p = { id: uid(), name };
+  state.people.push(p);
+  form.participants.add(p.id);
+  $('personName').value = '';
+  save(); renderAll();
+};
+$('people').onclick = ev => {
+  const id = ev.target.dataset.del;
+  if (!id) return;
+  if (personUsed(id)) { alert(t('personUsed', { name: nameOf(id) })); return; }
+  state.people = state.people.filter(p => p.id !== id);
+  form.participants.delete(id); delete form.custom[id];
+  save(); renderAll();
+};
+
+/* ================= 开支表单 ================= */
+const form = { editingId: null, participants: new Set(), single: null, custom: {} };
+const mode = () => document.querySelector('input[name=mode]:checked').value;
+
+function renderForm() {
+  const payer = $('ePayer').value;
+  $('ePayer').innerHTML = state.people.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join('');
+  if (state.people.some(p => p.id === payer)) $('ePayer').value = payer;
+  renderSplit();
+}
+function renderSplit() {
+  const m = mode(), area = $('splitArea');
+  if (!state.people.length) { area.innerHTML = `<span class="muted">${esc(t('addPeopleFirst'))}</span>`; $('splitHint').textContent = ''; return; }
+  if (m === 'equal') {
+    area.innerHTML = state.people.map(p =>
+      `<label class="inline"><input type="checkbox" data-pid="${p.id}" ${form.participants.has(p.id) ? 'checked' : ''}> ${esc(p.name)}</label>`).join('');
+  } else if (m === 'single') {
+    if (!state.people.some(p => p.id === form.single)) {
+      // 默认选“不是付款人”的那个人（常见：帮对方付）
+      const other = state.people.find(p => p.id !== $('ePayer').value);
+      form.single = (other || state.people[0]).id;
+    }
+    area.innerHTML = `<span class="muted">${esc(t('singleLead'))}</span>` + state.people.map(p =>
+      `<label class="inline"><input type="radio" name="single" data-pid="${p.id}" ${form.single === p.id ? 'checked' : ''}> ${esc(p.name)}</label>`).join('');
+  } else {
+    area.innerHTML = state.people.map(p =>
+      `<span class="cust">${esc(p.name)} <input data-pid="${p.id}" inputmode="decimal" placeholder="0.00" value="${esc(form.custom[p.id] || '')}"></span>`).join('');
+  }
+  updateHint();
+}
+function updateHint() {
+  const h = $('splitHint'), m = mode(), total = toCents($('eAmount').value);
+  h.textContent = '';
+  if (m === 'equal') {
+    const n = form.participants.size;
+    if (n && total > 0) h.textContent = t('equalHint', { n, each: fmt(Math.round(total / n)) });
+  } else if (m === 'custom') {
+    const w = customWeights();
+    const sum = Object.values(w).reduce((a, b) => a + b, 0);
+    if (!sum) { h.textContent = t('customEmpty'); return; }
+    let s = t('customSum', { sum: fmt(sum) });
+    if (total > 0 && total !== sum) s += t('customScaled', { total: fmt(total), list: amountList(allocate(total, w)) });
+    else if (total > 0) s += t('customMatch');
+    h.textContent = s;
+  }
+}
+function customWeights() {
+  const w = {};
+  for (const id in form.custom) { const c = toCents(form.custom[id]); if (c > 0 && state.people.some(p => p.id === id)) w[id] = c; }
+  return w;
+}
+$('splitArea').addEventListener('input', ev => {
+  const id = ev.target.dataset.pid; if (!id) return;
+  const m = mode();
+  if (m === 'equal') ev.target.checked ? form.participants.add(id) : form.participants.delete(id);
+  else if (m === 'single') form.single = id;
+  else form.custom[id] = ev.target.value;
+  updateHint();
+});
+document.querySelectorAll('input[name=mode]').forEach(r => r.onchange = renderSplit);
+$('eAmount').addEventListener('input', updateHint);
+
+function resetForm() {
+  form.editingId = null; form.custom = {}; form.single = null;
+  form.participants = new Set(state.people.map(p => p.id));
+  $('eDesc').value = ''; $('eAmount').value = ''; $('eDate').value = today();
+  document.querySelector('input[name=mode][value=equal]').checked = true;
+  updateFormLabels();
+  $('eError').textContent = '';
+}
+// 表单标题/按钮随“添加/编辑”状态和语言变化
+function updateFormLabels() {
+  const editing = !!form.editingId;
+  $('formTitle').textContent = t(editing ? 'editExpense' : 'addExpense');
+  $('eSubmit').textContent = t(editing ? 'saveChanges' : 'addExpense');
+  $('eCancel').hidden = !editing;
+}
+$('eCancel').onclick = () => { resetForm(); renderAll(); };
+
+$('expForm').onsubmit = ev => {
+  ev.preventDefault();
+  const err = msg => { $('eError').textContent = msg; };
+  if (state.people.length < 1) return err(t('addPeopleFirst'));
+  const amount = toCents($('eAmount').value);
+  if (!(amount > 0)) return err(t('errAmount'));
+  const e = {
+    desc: $('eDesc').value.trim() || t('defaultDesc'), date: $('eDate').value, amount,
+    payer: $('ePayer').value, mode: mode(), participants: [], single: null, custom: {}
+  };
+  if (e.mode === 'equal') {
+    e.participants = state.people.map(p => p.id).filter(id => form.participants.has(id));
+    if (!e.participants.length) return err(t('errEqual'));
+  } else if (e.mode === 'single') {
+    if (!form.single) return err(t('errSingle'));
+    e.single = form.single;
+  } else {
+    e.custom = customWeights();
+    if (!Object.keys(e.custom).length) return err(t('errCustom'));
+  }
+  if (form.editingId) {
+    const old = state.expenses.find(x => x.id === form.editingId);
+    const cbTotal = old.cashbacks.reduce((a, c) => a + c.amount, 0);
+    if (cbTotal > amount) return err(t('errBelowCb', { cb: fmt(cbTotal) }));
+    Object.assign(old, e);
+  } else {
+    state.expenses.push({ id: uid(), cashbacks: [], ...e });
+  }
+  save(); resetForm(); renderAll();
+  $('eAmount').focus();
+};
+
+function startEdit(id) {
+  const e = state.expenses.find(x => x.id === id);
+  form.editingId = id;
+  $('eDesc').value = e.desc; $('eAmount').value = (e.amount / 100).toFixed(2); $('eDate').value = e.date || '';
+  $('ePayer').value = e.payer;
+  document.querySelector(`input[name=mode][value=${e.mode}]`).checked = true;
+  form.participants = new Set(e.mode === 'equal' ? e.participants : state.people.map(p => p.id));
+  form.single = e.single;
+  form.custom = Object.fromEntries(Object.entries(e.custom).map(([k, v]) => [k, (v / 100).toFixed(2)]));
+  updateFormLabels();
+  $('eError').textContent = '';
+  renderAll();
+  $('expCard').scrollIntoView({ behavior: 'smooth' });
+}
+
+/* ================= 记录列表 ================= */
+let openCbFor = null;
+function renderRecords() {
+  const list = state.expenses;
+  $('count').textContent = list.length ? t('count', { n: list.length }) : '';
+  if (!list.length) { $('records').innerHTML = `<div class="empty">${esc(t('noRecords'))}</div>`; return; }
+  $('records').innerHTML = list.map((e, i) => {
+    const cbs = e.cashbacks.map(cb => `<div class="cb"><div>↳ ${esc(cbLabel(cb))} · ${esc(t('receivedBy', { name: nameOf(cb.receiver) }))} ·
+        ${esc(t('byRatio') + amountList(cbShares(e, cb)))}
+        <button class="link danger" data-act="delcb" data-id="${e.id}" data-cb="${cb.id}">${esc(t('del'))}</button></div>
+        <div class="amt">-${fmt(cb.amount)}</div></div>`).join('');
+    const cbForm = openCbFor === e.id ? `
+      <form class="cb-form row" data-cbform="${e.id}">
+        <input name="amt" inputmode="decimal" placeholder="${esc(t('cbAmtPh'))}" required>
+        <select name="recv">${state.people.map(p => `<option value="${p.id}" ${p.id === e.payer ? 'selected' : ''}>${esc(t('recvOpt', { name: p.name }))}</option>`).join('')}</select>
+        <input name="note" placeholder="${esc(t('notePh'))}">
+        <button type="submit" class="primary">${esc(t('addCashback'))}</button>
+        <button type="button" data-act="cancelcb">${esc(t('cancel'))}</button>
+        <span class="muted" style="width:100%">${esc(t('cbHint'))}</span>
+      </form>` : '';
+    return `<div class="rec ${form.editingId === e.id ? 'editing' : ''}">
+      <div class="rec-main">
+        <div><b>${i + 1}. ${esc(e.desc)}</b> <span class="muted">${esc(e.date || '')}</span>
+          <div class="muted">${esc(t('paidBy', { name: nameOf(e.payer) }))} · ${esc(splitText(e))}</div></div>
+        <div class="amt">${fmt(e.amount)}</div>
+      </div>
+      ${cbs}
+      <div class="rec-actions">
+        <button class="link" data-act="cb" data-id="${e.id}">${esc(t('plusCashback'))}</button>
+        <button class="link" data-act="edit" data-id="${e.id}">${esc(t('edit'))}</button>
+        <button class="link danger" data-act="del" data-id="${e.id}">${esc(t('del'))}</button>
+      </div>
+      ${cbForm}
+    </div>`;
+  }).join('');
+  const f = document.querySelector('[data-cbform] input[name=amt]');
+  if (f) f.focus();
+}
+$('records').addEventListener('click', ev => {
+  const b = ev.target.closest('[data-act]'); if (!b) return;
+  const { act, id } = b.dataset;
+  if (act === 'cb') { openCbFor = openCbFor === id ? null : id; renderRecords(); }
+  else if (act === 'cancelcb') { openCbFor = null; renderRecords(); }
+  else if (act === 'edit') startEdit(id);
+  else if (act === 'del') {
+    const e = state.expenses.find(x => x.id === id);
+    if (!confirm(t('confirmDel', { desc: e.desc, amt: fmt(e.amount), cb: e.cashbacks.length ? t('confirmDelCb') : '' }))) return;
+    state.expenses = state.expenses.filter(x => x.id !== id);
+    if (form.editingId === id) resetForm();
+    save(); renderAll();
+  } else if (act === 'delcb') {
+    const e = state.expenses.find(x => x.id === id);
+    e.cashbacks = e.cashbacks.filter(c => c.id !== b.dataset.cb);
+    save(); renderAll();
+  }
+});
+$('records').addEventListener('submit', ev => {
+  ev.preventDefault();
+  const f = ev.target, e = state.expenses.find(x => x.id === f.dataset.cbform);
+  const raw = f.amt.value.trim();
+  let amount;
+  if (raw.endsWith('%')) { const pct = Number(raw.slice(0, -1)); amount = isFinite(pct) && pct > 0 ? Math.round(e.amount * pct / 100) : NaN; }
+  else amount = toCents(raw);
+  if (!(amount > 0)) { alert(t('errCbAmt')); return; }
+  const used = e.cashbacks.reduce((a, c) => a + c.amount, 0);
+  if (used + amount > e.amount) { alert(t('errCbOver', { amt: fmt(e.amount) })); return; }
+  e.cashbacks.push({ id: uid(), amount, receiver: f.recv.value, note: f.note.value.trim() });
+  openCbFor = null;
+  save(); renderAll();
+});
+
+/* ================= 结算 ================= */
+function renderResult() {
+  if (!state.people.length) { $('result').innerHTML = `<div class="empty">${esc(t('resultEmpty'))}</div>`; return; }
+  const { per, transfers } = compute();
+  const hasCb = state.expenses.some(e => e.cashbacks.length);
+  const rows = state.people.map(p => {
+    const r = per[p.id];
+    return `<tr><td>${esc(p.name)}</td><td>${fmt(r.paid)}</td><td>${fmt(r.owed)}</td>
+      ${hasCb ? `<td>${fmt(r.cbRecv)}</td><td>${fmt(r.cbShare)}</td>` : ''}
+      <td class="${r.net > 0 ? 'pos' : r.net < 0 ? 'neg' : ''}">${r.net > 0 ? '+' : ''}${fmt(r.net)}</td></tr>`;
+  }).join('');
+  const th = k => `<th>${esc(t(k))}</th>`;
+  $('result').innerHTML = `
+    <div class="transfers">${transfers.length
+      ? transfers.map(x => `<div class="transfer">${esc(nameOf(x.from))} → ${esc(nameOf(x.to))}　${fmt(x.amount)}</div>`).join('')
+      : `<div class="transfer">${esc(t('settled'))}</div>`}</div>
+    <div class="table-wrap"><table>
+      <tr>${th('colPerson')}${th('colPaid')}${th('colOwed')}${hasCb ? th('colCbRecv') + th('colCbShare') : ''}${th('colNet')}</tr>
+      ${rows}
+    </table></div>
+    <div class="muted" style="margin-top:8px">${esc(t('netNote', { cb: hasCb ? t('netNoteCb') : '' }))}</div>`;
+}
+
+/* ================= 顶部 ================= */
+$('title').oninput = () => { state.title = $('title').value; save(); };
+$('currency').onchange = () => { state.currency = $('currency').value; save(); renderAll(); };
+$('clearAll').onclick = () => {
+  if (!confirm(t('confirmClear'))) return;
+  state = { ...emptyState(), title: state.title, currency: state.currency };
+  save(); resetForm(); renderAll();
+};
+function syncHeader() { $('title').value = state.title; $('currency').value = state.currency; }
+
+$('langToggle').onclick = () => {
+  LANG = LANG === 'zh' ? 'en' : 'zh';
+  try { localStorage.setItem(LANG_KEY, LANG); } catch (e) {}
+  applyStaticI18n(); updateFormLabels(); renderAll();
+};
+
+function renderAll() { renderPeople(); renderForm(); renderRecords(); renderResult(); }
+
+/* ================= JSON 导出 / 导入 ================= */
+$('exportJson').onclick = () => {
+  if (!state.people.length && !state.expenses.length) { alert(t('noData')); return; }
+  const data = { app: 'shared-spend-ledger', version: 1, exportedAt: new Date().toISOString(), ...state };
+  download(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }), fileBase() + '.json');
+};
+$('importJson').onclick = () => { $('importFile').value = ''; $('importFile').click(); };
+$('importFile').onchange = async () => {
+  const file = $('importFile').files[0];
+  if (!file) return;
+  let data;
+  try { data = validateImport(JSON.parse(await file.text())); }
+  catch (e) { alert(t('importFail') + e.message); return; }
+  const has = state.people.length || state.expenses.length;
+  if (has && !confirm(t('confirmImport', { title: data.title, p: data.people.length, e: data.expenses.length }))) return;
+  state = data; openCbFor = null;
+  syncHeader(); save(); resetForm(); renderAll();
+};
+
+// 校验并规范化导入的数据，任何问题都抛出可读的错误信息
+function validateImport(d) {
+  const fail = m => { throw new Error(m); };
+  if (!d || typeof d !== 'object' || !Array.isArray(d.people) || !Array.isArray(d.expenses)) fail(t('vNotOurs'));
+  const isCents = v => Number.isInteger(v) && v > 0;
+  const ids = new Set();
+  const people = d.people.map((p, i) => {
+    if (!p || typeof p.id !== 'string' || typeof p.name !== 'string' || !p.name.trim()) fail(t('vPerson', { i: i + 1 }));
+    if (ids.has(p.id)) fail(t('vDupId', { name: p.name }));
+    ids.add(p.id);
+    return { id: p.id, name: p.name.trim() };
+  });
+  const need = (id, w) => { if (!ids.has(id)) fail(t('vRef', { w })); return id; };
+  const expenses = d.expenses.map((e, i) => {
+    if (!e || typeof e !== 'object') fail(t('vExpBad', { i: i + 1 }));
+    const w = t('vExp', { i: i + 1, desc: e.desc });
+    if (!isCents(e.amount)) fail(t('vAmount', { w }));
+    if (!['equal', 'single', 'custom'].includes(e.mode)) fail(t('vMode', { w }));
+    const x = {
+      id: typeof e.id === 'string' ? e.id : uid(), desc: String(e.desc || t('defaultDesc')), date: typeof e.date === 'string' ? e.date : '',
+      amount: e.amount, payer: need(e.payer, w), mode: e.mode, participants: [], single: null, custom: {}, cashbacks: []
+    };
+    if (e.mode === 'equal') {
+      if (!Array.isArray(e.participants) || !e.participants.length) fail(t('vNoPart', { w }));
+      x.participants = e.participants.map(id => need(id, w));
+    } else if (e.mode === 'single') x.single = need(e.single, w);
+    else {
+      if (!e.custom || typeof e.custom !== 'object') fail(t('vNoCustom', { w }));
+      for (const id in e.custom) {
+        need(id, w);
+        if (!Number.isInteger(e.custom[id]) || e.custom[id] < 0) fail(t('vCustomBad', { w }));
+        if (e.custom[id] > 0) x.custom[id] = e.custom[id];
+      }
+      if (!Object.keys(x.custom).length) fail(t('vCustomZero', { w }));
+    }
+    let cbSum = 0;
+    for (const cb of Array.isArray(e.cashbacks) ? e.cashbacks : []) {
+      if (!cb || !isCents(cb.amount)) fail(t('vCbAmt', { w }));
+      cbSum += cb.amount;
+      x.cashbacks.push({ id: typeof cb.id === 'string' ? cb.id : uid(), amount: cb.amount, receiver: need(cb.receiver, t('vCbRef', { w })), note: String(cb.note || '') });
+    }
+    if (cbSum > x.amount) fail(t('vCbOver', { w }));
+    return x;
+  });
+  const currency = ['¥', '$', '€', '£', ''].includes(d.currency) ? d.currency : '¥';
+  return { title: String(d.title || t('defaultTitle')), currency, people, expenses };
+}
+
+/* ================= 导出：账单绘制 ================= */
+const FONT = '-apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif';
+const BW = 800, PAD = 40, SCALE = 2;
+
+// 按宽度折行：英文尽量在空格处断行，中文逐字断行
+function wrap(ctx, s, maxW) {
+  const tokens = String(s).match(/[A-Za-z0-9.,'’()\-¥$€£+:]+\s*|\s+|./gu) || [''];
+  const lines = []; let cur = '';
+  for (const tok of tokens) {
+    if (ctx.measureText(cur + tok).width <= maxW || !cur) { cur += tok; continue; }
+    lines.push(cur.trimEnd()); cur = tok.trimStart();
+  }
+  // 单个过长的词再逐字切开
+  const out = [];
+  for (let line of [...lines, cur]) {
+    while (ctx.measureText(line).width > maxW && line.length > 1) {
+      let k = line.length - 1;
+      while (k > 1 && ctx.measureText(line.slice(0, k)).width > maxW) k--;
+      out.push(line.slice(0, k)); line = line.slice(k);
+    }
+    out.push(line);
+  }
+  return out.length ? out : [''];
+}
+
+// draw=false 时只测量高度；返回高度和可分页的位置
+function layoutBill(ctx, draw) {
+  const { per, transfers } = compute();
+  const hasCb = state.expenses.some(e => e.cashbacks.length);
+  const breaks = [];
+  let y = PAD;
+  const font = (size, weight = 400) => { ctx.font = `${weight} ${size}px ${FONT}`; };
+  const text = (s, x, yy, size = 14, weight = 400, color = '#1f2328', align = 'left') => {
+    font(size, weight);
+    if (!draw) return;
+    ctx.fillStyle = color; ctx.textAlign = align; ctx.textBaseline = 'alphabetic'; ctx.fillText(s, x, yy);
+  };
+  const rect = (x, yy, w, h, color) => { if (draw) { ctx.fillStyle = color; ctx.fillRect(x, yy, w, h); } };
+  const hline = (yy, color = '#e5e7eb') => rect(PAD, yy, BW - PAD * 2, 1, color);
+  const right = BW - PAD, inner = BW - PAD * 2;
+
+  // 标题
+  text(state.title || t('billDefault'), PAD, y + 26, 26, 700); y += 40;
+  const total = state.expenses.reduce((a, e) => a + e.amount, 0);
+  const cbTotal = state.expenses.reduce((a, e) => a + e.cashbacks.reduce((b, c) => b + c.amount, 0), 0);
+  text(t('genLine', { date: today(), n: state.expenses.length, total: fmt(total) }) + (cbTotal ? t('genCb', { cb: fmt(cbTotal) }) : ''),
+    PAD, y + 14, 13, 400, '#6b7280');
+  y += 32; breaks.push(y);
+
+  // 结算
+  const tlines = transfers.length ? transfers : [null];
+  const boxH = 44 + tlines.length * 32;
+  rect(PAD, y, inner, boxH, '#ecfdf3');
+  text(t('settlement'), PAD + 18, y + 28, 14, 600, '#15803d');
+  tlines.forEach((x, i) => {
+    const yy = y + 62 + i * 32;
+    if (x) {
+      text(`${nameOf(x.from)} → ${nameOf(x.to)}`, PAD + 18, yy, 20, 700);
+      text(fmt(x.amount), right - 18, yy, 20, 700, '#15803d', 'right');
+    } else text(t('settled'), PAD + 18, yy, 20, 700);
+  });
+  y += boxH + 28; breaks.push(y);
+
+  // 每人汇总
+  text(t('perPerson'), PAD, y + 16, 16, 700); y += 30;
+  const cols = (hasCb ? ['colPerson', 'colPaid', 'colOwed', 'colCbRecv', 'colCbShare', 'colNet'] : ['colPerson', 'colPaid', 'colOwed', 'colNet']).map(k => t(k));
+  const colX = cols.map((_, i) => i === 0 ? PAD : PAD + 140 + (inner - 140) * i / (cols.length - 1));
+  cols.forEach((c, i) => text(c, colX[i], y + 14, 12, 500, '#6b7280', i ? 'right' : 'left'));
+  y += 22; hline(y); breaks.push(y);
+  for (const p of state.people) {
+    const r = per[p.id];
+    const vals = hasCb ? [r.paid, r.owed, r.cbRecv, r.cbShare, r.net] : [r.paid, r.owed, r.net];
+    text(p.name, PAD, y + 22, 14);
+    vals.forEach((v, i) => {
+      const isNet = i === vals.length - 1;
+      text((isNet && v > 0 ? '+' : '') + fmt(v), colX[i + 1], y + 22, 14, isNet ? 700 : 400,
+        isNet ? (v > 0 ? '#15803d' : v < 0 ? '#dc2626' : '#1f2328') : '#1f2328', 'right');
+    });
+    y += 34; hline(y); breaks.push(y);
+  }
+  y += 28;
+
+  // 开支明细
+  text(t('details'), PAD, y + 16, 16, 700); y += 30;
+  const X = { date: PAD, desc: PAD + 92, payer: PAD + 280, amt: PAD + 450, split: PAD + 470 };
+  const splitW = right - X.split, descW = X.payer - X.desc - 12, payerW = X.amt - X.payer - 90;
+  [['colDate', X.date], ['colDesc', X.desc], ['colPayer', X.payer], ['colAmount', X.amt, 'right'], ['colSplit', X.split]]
+    .forEach(([k, x, a]) => text(t(k), x, y + 14, 12, 500, '#6b7280', a || 'left'));
+  y += 22; hline(y); breaks.push(y);
+  if (!state.expenses.length) { text(t('noneItem'), PAD, y + 22, 14, 400, '#6b7280'); y += 34; }
+  for (const e of state.expenses) {
+    font(13); const sLines = wrap(ctx, splitText(e), splitW);
+    font(14); const dLines = wrap(ctx, e.desc, descW);
+    font(14); const pLines = wrap(ctx, nameOf(e.payer), payerW);
+    const n = Math.max(sLines.length, dLines.length, pLines.length);
+    text((e.date || '').slice(5) || '-', X.date, y + 22, 13, 400, '#6b7280');
+    dLines.forEach((l, i) => text(l, X.desc, y + 22 + i * 19, 14));
+    pLines.forEach((l, i) => text(l, X.payer, y + 22 + i * 19, 14));
+    text(fmt(e.amount), X.amt, y + 22, 14, 600, '#1f2328', 'right');
+    sLines.forEach((l, i) => text(l, X.split, y + 22 + i * 19, 13, 400, '#4b5563'));
+    y += 16 + n * 19;
+    for (const cb of e.cashbacks) {
+      font(12); const cl = wrap(ctx, t('byRatio') + amountList(cbShares(e, cb)), splitW);
+      font(13); const ll = wrap(ctx, '↳ ' + cbLabel(cb), descW);
+      font(13); const rl = wrap(ctx, t('receivedBy', { name: nameOf(cb.receiver) }), payerW);
+      const h = 10 + Math.max(cl.length, ll.length, rl.length) * 18;
+      rect(X.desc - 8, y, right - X.desc + 8, h, '#ecfdf3');
+      ll.forEach((l, i) => text(l, X.desc, y + 18 + i * 18, 13, 400, '#15803d'));
+      rl.forEach((l, i) => text(l, X.payer, y + 18 + i * 18, 13, 400, '#15803d'));
+      text('-' + fmt(cb.amount), X.amt, y + 18, 13, 600, '#15803d', 'right');
+      cl.forEach((l, i) => text(l, X.split, y + 18 + i * 18, 12, 400, '#15803d'));
+      y += h + 4;
+    }
+    y += 6; hline(y); breaks.push(y);
+  }
+  y += 22;
+  font(12);
+  const noteLines = wrap(ctx, t('netNote', { cb: hasCb ? t('netNoteCb') : '' }), inner);
+  noteLines.forEach((l, i) => text(l, PAD, y + i * 17, 12, 400, '#9ca3af'));
+  y += (noteLines.length - 1) * 17 + 10;
+  return { height: y + PAD, breaks };
+}
+
+function billCanvas() {
+  const probe = document.createElement('canvas').getContext('2d');
+  const { height } = layoutBill(probe, false);
+  const c = document.createElement('canvas');
+  c.width = BW * SCALE; c.height = Math.ceil(height * SCALE);
+  const ctx = c.getContext('2d');
+  ctx.scale(SCALE, SCALE);
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, BW, height);
+  const { breaks } = layoutBill(ctx, true);
+  return { canvas: c, height, breaks };
+}
+
+function fileBase() {
+  return ((state.title || t('billDefault')).replace(/[\\/:*?"<>|]/g, '_')) + '-' + today();
+}
+function download(blob, name) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+function checkReady() {
+  if (!state.people.length) { alert(t('noPeopleExport')); return false; }
+  return true;
+}
+
+$('exportPng').onclick = () => {
+  if (!checkReady()) return;
+  billCanvas().canvas.toBlob(b => download(b, fileBase() + '.png'), 'image/png');
+};
+
+/* ================= 导出：PDF（无需联网，自己生成） ================= */
+// 把账单切成 A4 页（尽量在行与行之间分页），每页是一张 JPEG，写入一个最小的 PDF 文件
+$('exportPdf').onclick = () => {
+  if (!checkReady()) return;
+  const { canvas, height, breaks } = billCanvas();
+  const pageH = BW * 842 / 595; // A4 比例下一页的高度（CSS 像素）
+  const pages = [];
+  let start = 0;
+  while (start < height - 1) {
+    const top = pages.length ? PAD : 0;       // 后续页加上页边距
+    let end;
+    if (height - start <= pageH - top) end = height;
+    else {
+      const avail = pageH - top - PAD;        // 预留底部页边距
+      const ok = breaks.filter(b => b > start + 50 && b <= start + avail);
+      end = ok.length ? ok[ok.length - 1] : start + avail;
+    }
+    const pc = document.createElement('canvas');
+    pc.width = BW * SCALE; pc.height = Math.round(pageH * SCALE);
+    const ctx = pc.getContext('2d');
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, pc.width, pc.height);
+    const sy = Math.round(start * SCALE), sh = Math.round((end - start) * SCALE);
+    ctx.drawImage(canvas, 0, sy, pc.width, sh, 0, top * SCALE, pc.width, sh);
+    const b64 = pc.toDataURL('image/jpeg', 0.92).split(',')[1];
+    const bin = atob(b64), bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    pages.push({ jpeg: bytes, w: pc.width, h: pc.height });
+    start = end;
+  }
+  download(makePdf(pages), fileBase() + '.pdf');
+};
+
+function makePdf(pages) {
+  const enc = new TextEncoder(), chunks = [], offsets = [];
+  let len = 0;
+  const push = d => { const b = typeof d === 'string' ? enc.encode(d) : d; chunks.push(b); len += b.length; };
+  const obj = (n, body) => { offsets[n] = len; push(`${n} 0 obj\n`); body(); push('\nendobj\n'); };
+  push('%PDF-1.4\n%âãÏÓ\n');
+  const kids = pages.map((_, i) => `${3 + 3 * i} 0 R`).join(' ');
+  obj(1, () => push('<< /Type /Catalog /Pages 2 0 R >>'));
+  obj(2, () => push(`<< /Type /Pages /Kids [${kids}] /Count ${pages.length} >>`));
+  pages.forEach((pg, i) => {
+    const po = 3 + 3 * i, io = po + 1, co = po + 2;
+    obj(po, () => push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /XObject << /Im0 ${io} 0 R >> >> /Contents ${co} 0 R >>`));
+    obj(io, () => {
+      push(`<< /Type /XObject /Subtype /Image /Width ${pg.w} /Height ${pg.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${pg.jpeg.length} >>\nstream\n`);
+      push(pg.jpeg); push('\nendstream');
+    });
+    const cs = 'q 595 0 0 842 0 0 cm /Im0 Do Q';
+    obj(co, () => push(`<< /Length ${cs.length} >>\nstream\n${cs}\nendstream`));
+  });
+  const size = 3 + 3 * pages.length, xref = len;
+  let x = `xref\n0 ${size}\n0000000000 65535 f \n`;
+  for (let k = 1; k < size; k++) x += String(offsets[k]).padStart(10, '0') + ' 00000 n \n';
+  push(x);
+  push(`trailer\n<< /Size ${size} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+  return new Blob(chunks, { type: 'application/pdf' });
+}
+
+/* ================= 启动 ================= */
+applyStaticI18n();
+syncHeader();
+resetForm();
+renderAll();
+</script>
+</body>
+</html>
