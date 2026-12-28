@@ -40,6 +40,12 @@
   .split-area { display: flex; flex-wrap: wrap; gap: 8px 18px; padding: 10px 12px; background: #f9fafb; border-radius: 8px; }
   .split-area .cust { display: flex; align-items: center; gap: 6px; }
   .split-area .cust input { width: 110px; }
+  .item-row { width: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 6px 0; }
+  .item-row + .item-row { border-top: 1px solid var(--line); }
+  .item-row .who { min-width: 60px; font-weight: 600; }
+  .item-row input[data-draft] { width: 100px; }
+  .item-row .chip { margin: 0; }
+  .item-row .share { margin-left: auto; font-weight: 600; font-variant-numeric: tabular-nums; }
   .hint { font-size: 13px; color: var(--muted); margin: 6px 0 10px; min-height: 1em; }
   .error { color: var(--danger); font-size: 13px; margin-top: 6px; min-height: 1em; }
   .muted { color: var(--muted); font-size: 13px; }
@@ -106,6 +112,7 @@
         <label class="inline"><input type="radio" name="mode" value="equal" checked> <span data-i18n="modeEqual"></span></label>
         <label class="inline"><input type="radio" name="mode" value="single"> <span data-i18n="modeSingle"></span></label>
         <label class="inline"><input type="radio" name="mode" value="custom"> <span data-i18n="modeCustom"></span></label>
+        <label class="inline"><input type="radio" name="mode" value="items"> <span data-i18n="modeItems"></span></label>
       </div>
       <div id="splitArea" class="split-area"></div>
       <div class="hint" id="splitHint"></div>
@@ -142,7 +149,12 @@ const I18N = {
     people: '参与人', namePh: '输入名字', add: '添加', addTwo: '先添加至少两个人', remove: '删除',
     addExpense: '添加开支', editExpense: '编辑开支', saveChanges: '保存修改', cancelEdit: '取消编辑',
     desc: '描述', descPh: '例如：超市', date: '日期', amount: '金额', payer: '付款人',
-    modeEqual: '平分', modeSingle: '只算某一个人的', modeCustom: '每人金额不同',
+    modeEqual: '平分', modeSingle: '只算某一个人的', modeCustom: '每人金额不同', modeItems: '个人物品 + 其余平分',
+    itemPh: '个人物品', itemAdd: '加一件', shareRest: '平分其余',
+    itemsEmpty: '填总金额，再逐个加入每人的个人物品（按回车或 +）；剩下的由勾选的人平分。',
+    itemsSum: '个人物品合计 {sum}', itemsRest: '，其余 {rest} 由 {n} 人平分，每人约 {each}', itemsNoRest: '，没有剩余要平分',
+    itemsOver: '个人物品合计 {sum}，超过了总金额 {total}', errItem: '「{name}」的个人物品金额不对', errRest: '还剩 {rest} 没人分摊，请至少勾选一个人',
+    itemsPersonal: '个人：{list}', itemsShared: '其余 {rest} 平分：{list}',
     records: '记录', settlement: '结算', exportPng: '导出图片', exportPdf: '导出 PDF',
     dupName: '已有同名参与人',
     personUsed: '「{name}」已出现在记录中，不能删除。请先修改或删除相关记录。',
@@ -169,7 +181,7 @@ const I18N = {
     vExp: '第 {i} 笔开支「{desc}」', vExpBad: '第 {i} 笔开支格式不对', vAmount: '{w} 金额不对',
     vMode: '{w} 分摊方式不对', vRef: '{w} 引用了不存在的参与人', vNoPart: '{w} 没有平分的人',
     vNoCustom: '{w} 缺少每人金额', vCustomBad: '{w} 每人金额不对', vCustomZero: '{w} 每人金额全为 0',
-    vCbAmt: '{w} 的返现金额不对', vCbRef: '{w} 的返现', vCbOver: '{w} 的返现超过了开支金额',
+    vItems: '{w} 的个人物品数据不对', vCbAmt: '{w} 的返现金额不对', vCbRef: '{w} 的返现', vCbOver: '{w} 的返现超过了开支金额',
     billDefault: '账单', genLine: '生成于 {date} · {n} 笔开支 · 合计 {total}', genCb: ' · 返现 {cb}',
     perPerson: '每人汇总', details: '开支明细', colDate: '日期', colDesc: '描述', colPayer: '付款人',
     colAmount: '金额', colSplit: '分摊', noneItem: '无'
@@ -181,7 +193,12 @@ const I18N = {
     people: 'People', namePh: 'Enter a name', add: 'Add', addTwo: 'Add at least two people first', remove: 'Remove',
     addExpense: 'Add expense', editExpense: 'Edit expense', saveChanges: 'Save changes', cancelEdit: 'Cancel',
     desc: 'Description', descPh: 'e.g. Groceries', date: 'Date', amount: 'Amount', payer: 'Paid by',
-    modeEqual: 'Split equally', modeSingle: 'All for one person', modeCustom: 'Different amounts',
+    modeEqual: 'Split equally', modeSingle: 'All for one person', modeCustom: 'Different amounts', modeItems: 'Personal items + split the rest',
+    itemPh: 'Item price', itemAdd: 'Add item', shareRest: 'Shares the rest',
+    itemsEmpty: 'Enter the total, then add each person\'s own items one by one (Enter or +). The rest is split among the people ticked.',
+    itemsSum: 'Personal items: {sum}', itemsRest: '; remaining {rest} split among {n}, about {each} each', itemsNoRest: '; nothing left to split',
+    itemsOver: 'Personal items add up to {sum}, more than the total {total}', errItem: 'Invalid item price for {name}', errRest: '{rest} is left over; tick at least one person to share it',
+    itemsPersonal: 'Personal: {list}', itemsShared: 'Remaining {rest} split: {list}',
     records: 'Records', settlement: 'Settlement', exportPng: 'Export image', exportPdf: 'Export PDF',
     dupName: 'Someone with this name already exists',
     personUsed: '"{name}" appears in the records and can\'t be removed. Edit or delete those records first.',
@@ -208,7 +225,7 @@ const I18N = {
     vExp: 'Expense #{i} "{desc}"', vExpBad: 'Expense #{i} is malformed', vAmount: '{w}: invalid amount',
     vMode: '{w}: invalid split mode', vRef: '{w}: refers to an unknown person', vNoPart: '{w}: nobody to split with',
     vNoCustom: '{w}: missing per-person amounts', vCustomBad: '{w}: invalid per-person amount', vCustomZero: '{w}: all per-person amounts are 0',
-    vCbAmt: '{w}: invalid cashback amount', vCbRef: '{w} cashback', vCbOver: '{w}: cashback exceeds the expense amount',
+    vItems: '{w}: invalid personal items', vCbAmt: '{w}: invalid cashback amount', vCbRef: '{w} cashback', vCbOver: '{w}: cashback exceeds the expense amount',
     billDefault: 'Bill', genLine: 'Generated {date} · {n} expenses · Total {total}', genCb: ' · Cashback {cb}',
     perPerson: 'Per person', details: 'Expense details', colDate: 'Date', colDesc: 'Description', colPayer: 'Paid by',
     colAmount: 'Amount', colSplit: 'Split', noneItem: 'None'
@@ -277,8 +294,22 @@ function allocate(total, weights) {
   return res;
 }
 
+// “个人物品 + 其余平分”：每人个人物品合计、总合计、剩余要平分的金额（分）
+const sumOf = a => a.reduce((x, y) => x + y, 0);
+function itemTotals(e) {
+  const own = Object.fromEntries(Object.entries(e.items).map(([id, a]) => [id, sumOf(a)]));
+  const sum = sumOf(Object.values(own));
+  return { own, sum, rest: e.amount - sum };
+}
+
 // 每笔开支每人应摊多少（分）
 function shares(e) {
+  if (e.mode === 'items') {
+    const { own, rest } = itemTotals(e);
+    const res = allocate(rest, Object.fromEntries(e.participants.map(id => [id, 1])));
+    for (const id in own) if (own[id]) res[id] = (res[id] || 0) + own[id];
+    return Object.fromEntries(state.people.filter(p => res[p.id]).map(p => [p.id, res[p.id]]));
+  }
   if (e.mode === 'single') return { [e.single]: e.amount };
   if (e.mode === 'custom') return allocate(e.amount, e.custom);
   return allocate(e.amount, Object.fromEntries(e.participants.map(id => [id, 1])));
@@ -287,6 +318,13 @@ function shares(e) {
 function weightsOf(e) {
   if (e.mode === 'single') return { [e.single]: 1 };
   if (e.mode === 'custom') return e.custom;
+  if (e.mode === 'items') {
+    // 整体乘以平分人数，保持整数
+    const { own, rest } = itemTotals(e), n = e.participants.length || 1, w = {};
+    for (const id in own) w[id] = own[id] * n;
+    for (const id of e.participants) w[id] = (w[id] || 0) + rest;
+    return w;
+  }
   return Object.fromEntries(e.participants.map(id => [id, 1]));
 }
 // 返现分摊以“厘”（0.001）为整数单位，汇总时才取整到分
@@ -335,16 +373,24 @@ function compute() {
 }
 
 const amountList = (a, f = fmt) => Object.keys(a).map(id => `${nameOf(id)} ${f(a[id])}`).join(t('listSep'));
-function splitText(e) {
-  if (e.mode === 'single') return t('onlyFor', { name: nameOf(e.single) });
-  if (e.mode === 'equal') return t('equalSplit', { list: e.participants.map(nameOf).join(t('sep')) });
-  return amountList(shares(e));
+// 分摊说明，按行返回：第一行是结果，后面是个人物品等明细
+function splitLines(e) {
+  if (e.mode === 'single') return [t('onlyFor', { name: nameOf(e.single) })];
+  if (e.mode === 'equal') return [t('equalSplit', { list: e.participants.map(nameOf).join(t('sep')) })];
+  if (e.mode === 'items') {
+    const { rest } = itemTotals(e);
+    const own = state.people.filter(p => (e.items[p.id] || []).length).map(p => `${p.name} ${e.items[p.id].map(c => fmt(c)).join(' + ')}`);
+    return [amountList(shares(e)), own.length && t('itemsPersonal', { list: own.join(t('listSep')) }),
+      rest > 0 && t('itemsShared', { rest: fmt(rest), list: e.participants.map(nameOf).join(t('sep')) })].filter(Boolean);
+  }
+  return [amountList(shares(e))];
 }
 const cbLabel = cb => t('cashback') + (cb.note ? t('note', { note: cb.note }) : '');
 
 /* ================= 参与人 ================= */
 function personUsed(id) {
-  return state.expenses.some(e => e.payer === id || (e.mode === 'equal' && e.participants.includes(id)) ||
+  return state.expenses.some(e => e.payer === id || (['equal', 'items'].includes(e.mode) && e.participants.includes(id)) ||
+    (e.mode === 'items' && (e.items[id] || []).length) ||
     (e.mode === 'single' && e.single === id) || (e.mode === 'custom' && e.custom[id] > 0) ||
     e.cashbacks.some(cb => cb.receiver === id));
 }
@@ -369,12 +415,12 @@ $('people').onclick = ev => {
   if (!id) return;
   if (personUsed(id)) { alert(t('personUsed', { name: nameOf(id) })); return; }
   state.people = state.people.filter(p => p.id !== id);
-  form.participants.delete(id); delete form.custom[id];
+  form.participants.delete(id); delete form.custom[id]; delete form.items[id]; delete form.drafts[id];
   save(); renderAll();
 };
 
 /* ================= 开支表单 ================= */
-const form = { editingId: null, participants: new Set(), single: null, custom: {} };
+const form = { editingId: null, participants: new Set(), single: null, custom: {}, items: {}, drafts: {} };
 const mode = () => document.querySelector('input[name=mode]:checked').value;
 
 function renderForm() {
@@ -397,6 +443,14 @@ function renderSplit() {
     }
     area.innerHTML = `<span class="muted">${esc(t('singleLead'))}</span>` + state.people.map(p =>
       `<label class="inline"><input type="radio" name="single" data-pid="${p.id}" ${form.single === p.id ? 'checked' : ''}> ${esc(p.name)}</label>`).join('');
+  } else if (m === 'items') {
+    area.innerHTML = state.people.map(p => `<div class="item-row">
+      <span class="who">${esc(p.name)}</span>
+      ${(form.items[p.id] || []).map((c, i) => `<span class="chip">${fmt(c)}<button type="button" data-delitem="${i}" data-pid="${p.id}" title="${esc(t('remove'))}" aria-label="${esc(t('remove'))}">×</button></span>`).join('')}
+      <input data-draft data-pid="${p.id}" inputmode="decimal" enterkeyhint="enter" placeholder="${esc(t('itemPh'))}" aria-label="${esc(p.name + ' ' + t('itemPh'))}" value="${esc(form.drafts[p.id] || '')}">
+      <button type="button" data-additem data-pid="${p.id}" title="${esc(t('itemAdd'))}" aria-label="${esc(t('itemAdd'))}">+</button>
+      <label class="inline"><input type="checkbox" data-pid="${p.id}" ${form.participants.has(p.id) ? 'checked' : ''}> ${esc(t('shareRest'))}</label>
+      <span class="share" data-share="${p.id}"></span></div>`).join('');
   } else {
     area.innerHTML = state.people.map(p =>
       `<span class="cust">${esc(p.name)} <input data-pid="${p.id}" inputmode="decimal" placeholder="0.00" value="${esc(form.custom[p.id] || '')}"></span>`).join('');
@@ -409,6 +463,14 @@ function updateHint() {
   if (m === 'equal') {
     const n = form.participants.size;
     if (n && total > 0) h.textContent = t('equalHint', { n, each: fmt(Math.round(total / n)) });
+  } else if (m === 'items') {
+    const e = itemsFromForm(total > 0 ? total : 0), { sum, rest } = itemTotals(e), n = e.participants.length;
+    const sh = total > 0 && rest >= 0 ? shares(e) : null;
+    document.querySelectorAll('[data-share]').forEach(el => el.textContent = sh ? fmt(sh[el.dataset.share] || 0) : '');
+    if (!(total > 0)) h.textContent = sum ? t('itemsSum', { sum: fmt(sum) }) : t('itemsEmpty');
+    else if (rest < 0) h.textContent = t('itemsOver', { sum: fmt(sum), total: fmt(total) });
+    else if (rest && !n) h.textContent = t('errRest', { rest: fmt(rest) });
+    else h.textContent = t('itemsSum', { sum: fmt(sum) }) + (rest ? t('itemsRest', { rest: fmt(rest), n, each: fmt(Math.round(rest / n)) }) : t('itemsNoRest'));
   } else if (m === 'custom') {
     const w = customWeights();
     const sum = Object.values(w).reduce((a, b) => a + b, 0);
@@ -424,10 +486,43 @@ function customWeights() {
   for (const id in form.custom) { const c = toCents(form.custom[id]); if (c > 0 && state.people.some(p => p.id === id)) w[id] = c; }
   return w;
 }
+// 个人物品输入：支持单个金额，也支持一次输入 1.5+10；有无效金额时返回 null
+function parseItems(raw) {
+  const a = (raw || '').split(/[+＋\s，、]+/).filter(Boolean).map(toCents);
+  return a.every(c => c > 0) ? a : null;
+}
+// 已加入的物品 + 输入框里还没点“+”的金额
+function itemsFromForm(amount) {
+  const items = {};
+  for (const p of state.people) {
+    const a = [...(form.items[p.id] || []), ...(parseItems(form.drafts[p.id]) || [])];
+    if (a.length) items[p.id] = a;
+  }
+  return { mode: 'items', amount, items, participants: state.people.map(p => p.id).filter(id => form.participants.has(id)) };
+}
+function addItem(id) {
+  const a = parseItems(form.drafts[id]);
+  if (!a) { $('eError').textContent = t('errItem', { name: nameOf(id) }); return; }
+  $('eError').textContent = '';
+  if (a.length) { form.items[id] = [...(form.items[id] || []), ...a]; form.drafts[id] = ''; renderSplit(); }
+  document.querySelector(`[data-draft][data-pid="${id}"]`).focus();
+}
+$('splitArea').addEventListener('click', ev => {
+  const b = ev.target.closest('button'); if (!b) return;
+  const id = b.dataset.pid;
+  if ('additem' in b.dataset) addItem(id);
+  else if ('delitem' in b.dataset) { form.items[id].splice(+b.dataset.delitem, 1); renderSplit(); }
+});
+// 回车加入物品；输入框为空时回车照常提交表单
+$('splitArea').addEventListener('keydown', ev => {
+  if (ev.key !== 'Enter' || !('draft' in ev.target.dataset) || !ev.target.value.trim()) return;
+  ev.preventDefault(); addItem(ev.target.dataset.pid);
+});
 $('splitArea').addEventListener('input', ev => {
   const id = ev.target.dataset.pid; if (!id) return;
   const m = mode();
-  if (m === 'equal') ev.target.checked ? form.participants.add(id) : form.participants.delete(id);
+  if ('draft' in ev.target.dataset) form.drafts[id] = ev.target.value;
+  else if (m === 'equal' || m === 'items') ev.target.checked ? form.participants.add(id) : form.participants.delete(id);
   else if (m === 'single') form.single = id;
   else form.custom[id] = ev.target.value;
   updateHint();
@@ -436,7 +531,7 @@ document.querySelectorAll('input[name=mode]').forEach(r => r.onchange = renderSp
 $('eAmount').addEventListener('input', updateHint);
 
 function resetForm() {
-  form.editingId = null; form.custom = {}; form.single = null;
+  form.editingId = null; form.custom = {}; form.items = {}; form.drafts = {}; form.single = null;
   form.participants = new Set(state.people.map(p => p.id));
   $('eDesc').value = ''; $('eAmount').value = ''; $('eDate').value = today();
   document.querySelector('input[name=mode][value=equal]').checked = true;
@@ -460,7 +555,7 @@ $('expForm').onsubmit = ev => {
   if (!(amount > 0)) return err(t('errAmount'));
   const e = {
     desc: $('eDesc').value.trim() || t('defaultDesc'), date: $('eDate').value, amount,
-    payer: $('ePayer').value, mode: mode(), participants: [], single: null, custom: {}
+    payer: $('ePayer').value, mode: mode(), participants: [], single: null, custom: {}, items: {}
   };
   if (e.mode === 'equal') {
     e.participants = state.people.map(p => p.id).filter(id => form.participants.has(id));
@@ -468,6 +563,13 @@ $('expForm').onsubmit = ev => {
   } else if (e.mode === 'single') {
     if (!form.single) return err(t('errSingle'));
     e.single = form.single;
+  } else if (e.mode === 'items') {
+    const bad = state.people.find(p => !parseItems(form.drafts[p.id]));
+    if (bad) return err(t('errItem', { name: bad.name }));
+    Object.assign(e, itemsFromForm(amount));
+    const { sum, rest } = itemTotals(e);
+    if (rest < 0) return err(t('itemsOver', { sum: fmt(sum), total: fmt(amount) }));
+    if (rest && !e.participants.length) return err(t('errRest', { rest: fmt(rest) }));
   } else {
     e.custom = customWeights();
     if (!Object.keys(e.custom).length) return err(t('errCustom'));
@@ -490,8 +592,9 @@ function startEdit(id) {
   $('eDesc').value = e.desc; $('eAmount').value = (e.amount / 100).toFixed(2); $('eDate').value = e.date || '';
   $('ePayer').value = e.payer;
   document.querySelector(`input[name=mode][value=${e.mode}]`).checked = true;
-  form.participants = new Set(e.mode === 'equal' ? e.participants : state.people.map(p => p.id));
-  form.single = e.single;
+  form.participants = new Set(e.mode === 'equal' || e.mode === 'items' ? e.participants : state.people.map(p => p.id));
+  form.single = e.single; form.drafts = {};
+  form.items = Object.fromEntries(Object.entries(e.items || {}).map(([k, a]) => [k, [...a]]));
   form.custom = Object.fromEntries(Object.entries(e.custom).map(([k, v]) => [k, (v / 100).toFixed(2)]));
   updateFormLabels();
   $('eError').textContent = '';
@@ -522,6 +625,7 @@ function renderRecords() {
   $('count').textContent = list.length ? t('count', { n: list.length }) : '';
   if (!list.length) { $('records').innerHTML = `<div class="empty">${esc(t('noRecords'))}</div>`; return; }
   $('records').innerHTML = list.map((e, i) => {
+    const [split, ...detail] = splitLines(e);
     const cbs = e.cashbacks.map(cb => `<div class="cb"><div>↳ ${esc(cbLabel(cb))} · ${esc(t('receivedBy', { name: nameOf(cb.receiver) }))} ·
         ${esc(t('byRatio') + amountList(cbShares(e, cb), fmtMills))}
         <button class="link danger" data-act="delcb" data-id="${e.id}" data-cb="${cb.id}">${esc(t('del'))}</button></div>
@@ -542,7 +646,8 @@ function renderRecords() {
     return `<div class="rec ${form.editingId === e.id ? 'editing' : ''}">
       <div class="rec-main">
         <div><b>${i + 1}. ${esc(e.desc)}</b> <span class="muted">${esc(e.date || '')}</span>
-          <div class="muted">${esc(t('paidBy', { name: nameOf(e.payer) }))} · ${esc(splitText(e))}</div></div>
+          <div class="muted">${esc(t('paidBy', { name: nameOf(e.payer) }))} · ${esc(split)}</div>
+          ${detail.length ? `<div class="muted">${esc(detail.join(' · '))}</div>` : ''}</div>
         <div class="amt">${fmt(e.amount)}</div>
       </div>
       ${cbs}
@@ -666,15 +771,26 @@ function validateImport(d) {
     if (!e || typeof e !== 'object') fail(t('vExpBad', { i: i + 1 }));
     const w = t('vExp', { i: i + 1, desc: e.desc });
     if (!isCents(e.amount)) fail(t('vAmount', { w }));
-    if (!['equal', 'single', 'custom'].includes(e.mode)) fail(t('vMode', { w }));
+    if (!['equal', 'single', 'custom', 'items'].includes(e.mode)) fail(t('vMode', { w }));
     const x = {
       id: typeof e.id === 'string' ? e.id : uid(), desc: String(e.desc || t('defaultDesc')), date: typeof e.date === 'string' ? e.date : '',
-      amount: e.amount, payer: need(e.payer, w), mode: e.mode, participants: [], single: null, custom: {}, cashbacks: []
+      amount: e.amount, payer: need(e.payer, w), mode: e.mode, participants: [], single: null, custom: {}, items: {}, cashbacks: []
     };
     if (e.mode === 'equal') {
       if (!Array.isArray(e.participants) || !e.participants.length) fail(t('vNoPart', { w }));
       x.participants = e.participants.map(id => need(id, w));
     } else if (e.mode === 'single') x.single = need(e.single, w);
+    else if (e.mode === 'items') {
+      if (!e.items || typeof e.items !== 'object' || !Array.isArray(e.participants)) fail(t('vItems', { w }));
+      x.participants = [...new Set(e.participants)].map(id => need(id, w));
+      for (const id in e.items) {
+        need(id, w);
+        if (!Array.isArray(e.items[id]) || !e.items[id].every(isCents)) fail(t('vItems', { w }));
+        if (e.items[id].length) x.items[id] = [...e.items[id]];
+      }
+      const { rest } = itemTotals(x);
+      if (rest < 0 || (rest && !x.participants.length)) fail(t('vItems', { w }));
+    }
     else {
       if (!e.custom || typeof e.custom !== 'object') fail(t('vNoCustom', { w }));
       for (const id in e.custom) {
@@ -788,7 +904,7 @@ function layoutBill(ctx, draw) {
   y += 22; hline(y); breaks.push(y);
   if (!state.expenses.length) { text(t('noneItem'), PAD, y + 22, 14, 400, '#6b7280'); y += 34; }
   for (const e of state.expenses) {
-    font(13); const sLines = wrap(ctx, splitText(e), splitW);
+    font(13); const sLines = splitLines(e).flatMap(l => wrap(ctx, l, splitW));
     font(14); const dLines = wrap(ctx, e.desc, descW);
     font(14); const pLines = wrap(ctx, nameOf(e.payer), payerW);
     const n = Math.max(sLines.length, dLines.length, pLines.length);
