@@ -53,6 +53,11 @@
   .rec-actions { margin-top: 6px; display: flex; gap: 2px; flex-wrap: wrap; }
   .cb-form { margin-top: 8px; padding: 10px; background: #f9fafb; border-radius: 8px; }
   .cb-form input { width: 130px; }
+  .seg { display: inline-flex; }
+  .seg button { border-radius: 0; min-width: 44px; }
+  .seg button:first-child { border-radius: 8px 0 0 8px; }
+  .seg button:last-child { border-radius: 0 8px 8px 0; margin-left: -1px; }
+  .seg button[aria-pressed=true] { background: var(--primary); border-color: var(--primary); color: #fff; }
   table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
   th, td { padding: 7px 8px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
   th:first-child, td:first-child { text-align: left; }
@@ -149,7 +154,7 @@ const I18N = {
     errCustom: '请至少给一个人填写金额', errBelowCb: '这笔开支已有返现 {cb}，金额不能小于返现',
     defaultDesc: '开支', defaultTitle: '共同开支', count: '（{n} 笔）', noRecords: '还没有记录',
     cashback: '返现', note: '（{note}）', receivedBy: '{name} 收到', recvOpt: '{name} 收到', byRatio: '按比例：',
-    cbAmtPh: '金额 或 5%', notePh: '备注（可选）', addCashback: '添加返现', cancel: '取消',
+    unitAmount: '金额', unitPercent: '百分比', cbPreview: '{pct}% = {amt}。', notePh: '备注（可选）', addCashback: '添加返现', cancel: '取消',
     cbHint: '返现会按这笔开支的分摊比例分给各人', plusCashback: '+ 返现', edit: '编辑', del: '删除',
     paidBy: '{name} 付款', equalSplit: '平分：{list}', onlyFor: '只算 {name}', sep: '、', listSep: '，',
     confirmDel: '删除「{desc}」{amt}{cb}？', confirmDelCb: '及其返现',
@@ -188,7 +193,7 @@ const I18N = {
     errCustom: 'Enter an amount for at least one person', errBelowCb: 'This expense already has {cb} in cashback; the amount can\'t be less than that',
     defaultDesc: 'Expense', defaultTitle: 'Shared expenses', count: '({n})', noRecords: 'No records yet',
     cashback: 'Cashback', note: ' ({note})', receivedBy: 'to {name}', recvOpt: 'Received by {name}', byRatio: 'Pro rata: ',
-    cbAmtPh: 'Amount or 5%', notePh: 'Note (optional)', addCashback: 'Add cashback', cancel: 'Cancel',
+    unitAmount: 'Amount', unitPercent: 'Percent', cbPreview: '{pct}% = {amt}. ', notePh: 'Note (optional)', addCashback: 'Add cashback', cancel: 'Cancel',
     cbHint: 'Cashback is shared in the same proportions as this expense', plusCashback: '+ Cashback', edit: 'Edit', del: 'Delete',
     paidBy: 'paid by {name}', equalSplit: 'Split: {list}', onlyFor: 'Only {name}', sep: ', ', listSep: ', ',
     confirmDel: 'Delete "{desc}" ({amt}){cb}?', confirmDelCb: ' and its cashback',
@@ -246,11 +251,12 @@ function toCents(v) {
   if (!/^\d*\.?\d*$/.test(s) || s === '' || s === '.') return NaN;
   return Math.round(Number(s) * 100);
 }
-function fmt(c) {
+function fmt(c, digits = 2) {
   const neg = c < 0;
-  const s = (Math.abs(c) / 100).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-  return (neg ? '-' : '') + state.currency + s;
+  const [int, dec] = (Math.abs(c) / 10 ** digits).toFixed(digits).split('.');
+  return (neg ? '-' : '') + state.currency + int.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + '.' + dec;
 }
+const fmtMills = m => fmt(m, 3); // 返现分摊明细显示三位小数
 const nameOf = id => (state.people.find(p => p.id === id) || { name: '?' }).name;
 
 /* ================= 计算 ================= */
@@ -277,21 +283,40 @@ function shares(e) {
   if (e.mode === 'custom') return allocate(e.amount, e.custom);
   return allocate(e.amount, Object.fromEntries(e.participants.map(id => [id, 1])));
 }
-const cbShares = (e, cb) => allocate(cb.amount, shares(e));
+// 分摊权重：用原始比例，不用已取整到分的金额，避免平分时出现偏差
+function weightsOf(e) {
+  if (e.mode === 'single') return { [e.single]: 1 };
+  if (e.mode === 'custom') return e.custom;
+  return Object.fromEntries(e.participants.map(id => [id, 1]));
+}
+// 返现分摊以“厘”（0.001）为整数单位，汇总时才取整到分
+const cbShares = (e, cb) => allocate(cb.amount * 10, weightsOf(e));
+
+// 把每人累计的返现（厘）取整到分，合计保持不变；余数相同时净额高的人优先（即转账金额四舍五入）
+function settleCashback(p) {
+  const ids = Object.keys(p);
+  const total = ids.reduce((a, id) => a + p[id].cbMills, 0) / 10;
+  const net = id => (p[id].paid - p[id].owed - p[id].cbRecv) * 10 + p[id].cbMills;
+  let left = total;
+  for (const id of ids) { p[id].cbShare = Math.floor(p[id].cbMills / 10); left -= p[id].cbShare; }
+  [...ids].sort((a, b) => p[b].cbMills % 10 - p[a].cbMills % 10 || net(b) - net(a))
+    .slice(0, left).forEach(id => p[id].cbShare++);
+}
 
 function compute() {
   const p = {};
-  state.people.forEach(x => p[x.id] = { paid: 0, owed: 0, cbRecv: 0, cbShare: 0 });
+  state.people.forEach(x => p[x.id] = { paid: 0, owed: 0, cbRecv: 0, cbMills: 0, cbShare: 0 });
   for (const e of state.expenses) {
     p[e.payer].paid += e.amount;
     const sh = shares(e);
     for (const id in sh) p[id].owed += sh[id];
     for (const cb of e.cashbacks) {
       p[cb.receiver].cbRecv += cb.amount;
-      const a = allocate(cb.amount, sh);
-      for (const id in a) p[id].cbShare += a[id];
+      const a = cbShares(e, cb);
+      for (const id in a) p[id].cbMills += a[id];
     }
   }
+  settleCashback(p);
   for (const id in p) p[id].net = p[id].paid - p[id].owed - p[id].cbRecv + p[id].cbShare;
   // 贪心：最大欠款人付给最大应收人，转账次数少
   const cred = [], debt = [];
@@ -309,7 +334,7 @@ function compute() {
   return { per: p, transfers };
 }
 
-const amountList = a => Object.keys(a).map(id => `${nameOf(id)} ${fmt(a[id])}`).join(t('listSep'));
+const amountList = (a, f = fmt) => Object.keys(a).map(id => `${nameOf(id)} ${f(a[id])}`).join(t('listSep'));
 function splitText(e) {
   if (e.mode === 'single') return t('onlyFor', { name: nameOf(e.single) });
   if (e.mode === 'equal') return t('equalSplit', { list: e.participants.map(nameOf).join(t('sep')) });
@@ -476,23 +501,43 @@ function startEdit(id) {
 
 /* ================= 记录列表 ================= */
 let openCbFor = null;
+let cbUnit = 'amount'; // 返现输入单位：amount 金额 / percent 百分比
+// 解析返现输入，返回分；百分比模式或直接输入 % 都按百分比算
+function parseCashback(raw, e) {
+  const s = raw.trim().replace('％', '%');
+  if (cbUnit !== 'percent' && !s.endsWith('%')) return { amount: toCents(s) };
+  const n = s.replace(/%$/, '').trim();
+  const pct = /^(\d+\.?\d*|\.\d+)$/.test(n) ? Number(n) : NaN;
+  return { pct, amount: pct > 0 ? Math.round(e.amount * pct / 100) : NaN };
+}
+function updateCbForm() {
+  const f = document.querySelector('[data-cbform]'); if (!f) return;
+  f.querySelectorAll('[data-unit]').forEach(b => b.setAttribute('aria-pressed', b.dataset.unit === cbUnit));
+  f.amt.placeholder = cbUnit === 'percent' ? '5' : '0.00';
+  const { pct, amount } = parseCashback(f.amt.value, state.expenses.find(x => x.id === f.dataset.cbform));
+  f.querySelector('[data-cbhint]').textContent = (pct > 0 ? t('cbPreview', { pct, amt: fmt(amount) }) : '') + t('cbHint');
+}
 function renderRecords() {
   const list = state.expenses;
   $('count').textContent = list.length ? t('count', { n: list.length }) : '';
   if (!list.length) { $('records').innerHTML = `<div class="empty">${esc(t('noRecords'))}</div>`; return; }
   $('records').innerHTML = list.map((e, i) => {
     const cbs = e.cashbacks.map(cb => `<div class="cb"><div>↳ ${esc(cbLabel(cb))} · ${esc(t('receivedBy', { name: nameOf(cb.receiver) }))} ·
-        ${esc(t('byRatio') + amountList(cbShares(e, cb)))}
+        ${esc(t('byRatio') + amountList(cbShares(e, cb), fmtMills))}
         <button class="link danger" data-act="delcb" data-id="${e.id}" data-cb="${cb.id}">${esc(t('del'))}</button></div>
         <div class="amt">-${fmt(cb.amount)}</div></div>`).join('');
     const cbForm = openCbFor === e.id ? `
       <form class="cb-form row" data-cbform="${e.id}">
-        <input name="amt" inputmode="decimal" placeholder="${esc(t('cbAmtPh'))}" required>
+        <span class="seg" role="group">
+          <button type="button" data-act="unit" data-unit="amount" title="${esc(t('unitAmount'))}" aria-label="${esc(t('unitAmount'))}">${esc(state.currency || t('unitAmount'))}</button>
+          <button type="button" data-act="unit" data-unit="percent" title="${esc(t('unitPercent'))}" aria-label="${esc(t('unitPercent'))}">%</button>
+        </span>
+        <input name="amt" inputmode="decimal" autocomplete="off" required>
         <select name="recv">${state.people.map(p => `<option value="${p.id}" ${p.id === e.payer ? 'selected' : ''}>${esc(t('recvOpt', { name: p.name }))}</option>`).join('')}</select>
         <input name="note" placeholder="${esc(t('notePh'))}">
         <button type="submit" class="primary">${esc(t('addCashback'))}</button>
         <button type="button" data-act="cancelcb">${esc(t('cancel'))}</button>
-        <span class="muted" style="width:100%">${esc(t('cbHint'))}</span>
+        <span class="muted" data-cbhint style="width:100%"></span>
       </form>` : '';
     return `<div class="rec ${form.editingId === e.id ? 'editing' : ''}">
       <div class="rec-main">
@@ -510,12 +555,14 @@ function renderRecords() {
     </div>`;
   }).join('');
   const f = document.querySelector('[data-cbform] input[name=amt]');
-  if (f) f.focus();
+  if (f) { updateCbForm(); f.focus(); }
 }
+$('records').addEventListener('input', ev => { if (ev.target.name === 'amt') updateCbForm(); });
 $('records').addEventListener('click', ev => {
   const b = ev.target.closest('[data-act]'); if (!b) return;
   const { act, id } = b.dataset;
   if (act === 'cb') { openCbFor = openCbFor === id ? null : id; renderRecords(); }
+  else if (act === 'unit') { cbUnit = b.dataset.unit; updateCbForm(); b.form.amt.focus(); }
   else if (act === 'cancelcb') { openCbFor = null; renderRecords(); }
   else if (act === 'edit') startEdit(id);
   else if (act === 'del') {
@@ -533,10 +580,7 @@ $('records').addEventListener('click', ev => {
 $('records').addEventListener('submit', ev => {
   ev.preventDefault();
   const f = ev.target, e = state.expenses.find(x => x.id === f.dataset.cbform);
-  const raw = f.amt.value.trim();
-  let amount;
-  if (raw.endsWith('%')) { const pct = Number(raw.slice(0, -1)); amount = isFinite(pct) && pct > 0 ? Math.round(e.amount * pct / 100) : NaN; }
-  else amount = toCents(raw);
+  const { amount } = parseCashback(f.amt.value, e);
   if (!(amount > 0)) { alert(t('errCbAmt')); return; }
   const used = e.cashbacks.reduce((a, c) => a + c.amount, 0);
   if (used + amount > e.amount) { alert(t('errCbOver', { amt: fmt(e.amount) })); return; }
@@ -755,7 +799,7 @@ function layoutBill(ctx, draw) {
     sLines.forEach((l, i) => text(l, X.split, y + 22 + i * 19, 13, 400, '#4b5563'));
     y += 16 + n * 19;
     for (const cb of e.cashbacks) {
-      font(12); const cl = wrap(ctx, t('byRatio') + amountList(cbShares(e, cb)), splitW);
+      font(12); const cl = wrap(ctx, t('byRatio') + amountList(cbShares(e, cb), fmtMills), splitW);
       font(13); const ll = wrap(ctx, '↳ ' + cbLabel(cb), descW);
       font(13); const rl = wrap(ctx, t('receivedBy', { name: nameOf(cb.receiver) }), payerW);
       const h = 10 + Math.max(cl.length, ll.length, rl.length) * 18;
