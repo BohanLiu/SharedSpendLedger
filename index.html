@@ -72,6 +72,13 @@
   .transfers { margin: 14px 0; padding: 12px 14px; background: var(--green-weak); border-radius: 10px; }
   .transfer { font-size: 18px; font-weight: 600; padding: 2px 0; }
   .table-wrap { overflow-x: auto; }
+  dialog { border: none; border-radius: 12px; padding: 20px; width: min(380px, calc(100vw - 32px)); color: var(--text); box-shadow: 0 10px 40px rgba(0,0,0,.25); }
+  dialog::backdrop { background: rgba(0,0,0,.4); }
+  dialog h2 { font-size: 17px; margin: 0 0 8px; }
+  dialog p { margin: 0 0 14px; }
+  dialog .row { justify-content: flex-end; margin-top: 18px; }
+  button.danger-fill { background: var(--danger); border-color: var(--danger); color: #fff; }
+  button.danger-fill:hover { background: #b91c1c; }
 </style>
 </head>
 <body>
@@ -139,6 +146,18 @@
   </section>
 </main>
 
+<dialog id="clearDialog" aria-labelledby="clearTitle">
+  <form method="dialog">
+    <h2 id="clearTitle" data-i18n="clearAll"></h2>
+    <p data-i18n="confirmClear"></p>
+    <label class="inline"><input type="checkbox" id="clearPeople"> <span data-i18n="clearPeople"></span></label>
+    <div class="row">
+      <button value="cancel" data-i18n="cancel" autofocus></button>
+      <button value="clear" class="danger-fill" data-i18n="clearConfirm"></button>
+    </div>
+  </form>
+</dialog>
+
 <script>
 /* ================= 语言（根据系统/浏览器语言自动选择） ================= */
 const I18N = {
@@ -174,7 +193,7 @@ const I18N = {
     resultEmpty: '添加参与人和开支后显示结算结果', settled: '已结清，无需转账',
     colPerson: '人', colPaid: '已付', colOwed: '应摊', colCbRecv: '收到返现', colCbShare: '分得返现', colNet: '净额',
     netNote: '净额 = 已付 − 应摊{cb}；正数表示应收回，负数表示应付出。', netNoteCb: ' − 收到返现 + 分得返现',
-    confirmClear: '清空所有参与人和记录？此操作不能撤销。',
+    confirmClear: '所有开支和返现记录都会被删除，此操作不能撤销。', clearPeople: '同时清空参与人', clearConfirm: '清空',
     noData: '还没有数据可以导出', noPeopleExport: '还没有参与人和开支', importFail: '导入失败：',
     confirmImport: '导入「{title}」（{p} 人，{e} 笔开支）会替换当前的全部数据，继续？',
     vNotOurs: '不是本应用导出的数据文件', vPerson: '第 {i} 个参与人格式不对', vDupId: '参与人 ID 重复：{name}',
@@ -218,7 +237,7 @@ const I18N = {
     resultEmpty: 'Add people and expenses to see the settlement', settled: 'All settled, no transfers needed',
     colPerson: 'Person', colPaid: 'Paid', colOwed: 'Share', colCbRecv: 'Cashback in', colCbShare: 'Cashback share', colNet: 'Net',
     netNote: 'Net = Paid − Share{cb}. Positive means they get money back; negative means they owe.', netNoteCb: ' − Cashback in + Cashback share',
-    confirmClear: 'Clear all people and records? This can\'t be undone.',
+    confirmClear: 'All expenses and cashback will be deleted. This can\'t be undone.', clearPeople: 'Also remove people', clearConfirm: 'Clear',
     noData: 'Nothing to export yet', noPeopleExport: 'No people or expenses yet', importFail: 'Import failed: ',
     confirmImport: 'Importing "{title}" ({p} people, {e} expenses) will replace all current data. Continue?',
     vNotOurs: 'This isn\'t a data file exported by this app', vPerson: 'Person #{i} is malformed', vDupId: 'Duplicate person ID: {name}',
@@ -721,8 +740,14 @@ function renderResult() {
 $('title').oninput = () => { state.title = $('title').value; save(); };
 $('currency').onchange = () => { state.currency = $('currency').value; save(); renderAll(); };
 $('clearAll').onclick = () => {
-  if (!confirm(t('confirmClear'))) return;
-  state = { ...emptyState(), title: state.title, currency: state.currency };
+  $('clearPeople').checked = false; // 默认保留参与人
+  $('clearDialog').showModal();
+};
+// 只有点“清空”才执行；取消或按 Esc 只关闭对话框
+$('clearDialog').querySelector('form').onsubmit = ev => {
+  if (!ev.submitter || ev.submitter.value !== 'clear') return;
+  state = { ...emptyState(), title: state.title, currency: state.currency, people: $('clearPeople').checked ? [] : state.people };
+  openCbFor = null;
   save(); resetForm(); renderAll();
 };
 function syncHeader() { $('title').value = state.title; $('currency').value = state.currency; }
